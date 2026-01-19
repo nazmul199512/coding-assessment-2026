@@ -1,0 +1,8 @@
+{
+    "name": "invoice/system",
+    "description": "Invoice System",
+    "type": "project",
+    "require": {
+        "dompdf/dompdf": "^3.1"
+    }
+}

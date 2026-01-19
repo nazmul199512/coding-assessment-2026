@@ -8,28 +8,50 @@
  */
 class InvoiceCalculator {
 
+    private static $taxRates = null;
+    private static $taxRatesFile = __DIR__ . '/../data/tax_rates.json';
+
+    /**
+     * Load tax rates from JSON file
+     */
+    private static function loadTaxRates() {
+        if (self::$taxRates === null) {
+            if (file_exists(self::$taxRatesFile)) {
+                $contents = file_get_contents(self::$taxRatesFile);
+                self::$taxRates = json_decode($contents, true);
+            }
+            if (!is_array(self::$taxRates)) {
+                self::$taxRates = [];
+            }
+        }
+        return self::$taxRates;
+    }
+
     /**
      * Calculate tax for an invoice
-     *
-     * TODO: Load tax rates from data/tax_rates.json instead of hardcoding
-     * Currently just using 10% for everything which is WRONG
      *
      * @param float $subtotal The subtotal before tax
      * @param string $region Region code (e.g., "US-CA", "CA-ON")
      * @return float Tax amount
      */
     public static function calculateTax($subtotal, $region = 'US-CA') {
-        // TEMPORARY hardcoded value - need to load from JSON
-        // Client said tax rates change frequently so should be in config
-        $taxRate = 0.10;
+        $taxRates = self::loadTaxRates();
 
-        // TODO: Load from tax_rates.json like this:
-        // $taxData = json_decode(file_get_contents('data/tax_rates.json'), true);
-        // Parse $region to get country and state
-        // Look up actual rate
-        // Handle default rates
-        //
-        // Ran out of time Friday, will fix Monday
+        // Parse region code (e.g., "US-CA" -> country="US", state="CA")
+        $parts = explode('-', $region);
+        $country = $parts[0] ?? '';
+        $state = $parts[1] ?? 'default';
+
+        // Look up tax rate
+        $taxRate = 0.10; // fallback default
+
+        if (isset($taxRates[$country])) {
+            if (isset($taxRates[$country][$state])) {
+                $taxRate = $taxRates[$country][$state];
+            } elseif (isset($taxRates[$country]['default'])) {
+                $taxRate = $taxRates[$country]['default'];
+            }
+        }
 
         return $subtotal * $taxRate;
     }
@@ -99,19 +121,37 @@ class InvoiceCalculator {
 
     /**
      * Validate invoice data
-     * Started but didn't finish
      *
-     * Should check:
-     * - No negative prices
-     * - No negative quantities
-     * - Customer name not empty
-     * - At least one item
-     * - etc.
+     * @param Invoice $invoice
+     * @return array Array of error messages (empty if valid)
      */
     public static function validateInvoice($invoice) {
         $errors = [];
 
-        // TODO: Add actual validation logic
+        // Check customer name
+        if (empty($invoice->getCustomer())) {
+            $errors[] = "Customer name is required";
+        }
+
+        // Check items
+        $items = $invoice->getItems();
+        if (empty($items)) {
+            $errors[] = "Invoice must have at least one item";
+        }
+
+        foreach ($items as $index => $item) {
+            $itemNum = $index + 1;
+            if (empty($item['name'])) {
+                $errors[] = "Item $itemNum: name is required";
+            }
+            if (!isset($item['price']) || $item['price'] < 0) {
+                $errors[] = "Item $itemNum: price must be non-negative";
+            }
+            $qty = isset($item['qty']) ? $item['qty'] : (isset($item['quantity']) ? $item['quantity'] : 0);
+            if ($qty < 1) {
+                $errors[] = "Item $itemNum: quantity must be at least 1";
+            }
+        }
 
         return $errors;
     }

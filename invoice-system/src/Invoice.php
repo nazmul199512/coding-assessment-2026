@@ -15,34 +15,47 @@ class Invoice {
     private $id;
     private $createdAt;
 
+    private static $idCounter = 0;
+
     public function __construct($customerName) {
-        $this->customer = $customerName;
-        $this->id = time(); // Not sure if this is the best approach...
+        if (empty($customerName) || !is_string($customerName)) {
+            throw new InvalidArgumentException("Customer name must be a non-empty string");
+        }
+        $this->customer = trim($customerName);
+        // Use microtime with counter to avoid collisions
+        $this->id = (int)(microtime(true) * 1000) + self::$idCounter++;
         $this->createdAt = date('Y-m-d H:i:s');
     }
 
     /**
      * Add an item to the invoice
-     * Note: Make sure to use consistent naming!
      */
     public function addItem($name, $price, $quantity) {
-        // No validation yet - add later?
+        // Validate inputs
+        if (empty($name) || !is_string($name)) {
+            throw new InvalidArgumentException("Item name must be a non-empty string");
+        }
+        if (!is_numeric($price) || $price < 0) {
+            throw new InvalidArgumentException("Price must be a non-negative number");
+        }
+        if (!is_numeric($quantity) || $quantity < 1 || floor($quantity) != $quantity) {
+            throw new InvalidArgumentException("Quantity must be a positive integer");
+        }
+
         $this->items[] = [
             'name' => $name,
-            'price' => $price,
-            'qty' => $quantity  // Using 'qty' here
+            'price' => (float)$price,
+            'qty' => (int)$quantity
         ];
     }
 
     /**
      * Calculate total
-     * BUG: This doesn't match up with addItem() - need to fix
      */
     public function getTotal() {
         $total = 0;
         foreach ($this->items as $item) {
-            // Accessing 'quantity' but we stored it as 'qty'!
-            $total += $item['price'] * $item['quantity'];
+            $total += $item['price'] * $item['qty'];
         }
         return $total - $this->discount;
     }
@@ -101,18 +114,40 @@ class Invoice {
 
     /**
      * Save invoice to file
-     * FIXME: This overwrites everything! Need to fix but running out of time
-     * Should APPEND to the file, not replace it
+     * Appends to existing invoices or creates new file
      */
     public function saveToFile($filename = 'data/invoices.json') {
         $data = $this->toArray();
+        $invoices = [];
 
-        // This is wrong - overwrites the whole file!
-        // Should load existing invoices and append
-        // But json_encode is easier for now...
-        file_put_contents($filename, json_encode($data, JSON_PRETTY_PRINT));
+        // Load existing invoices if file exists
+        if (file_exists($filename)) {
+            $contents = file_get_contents($filename);
+            $existing = json_decode($contents, true);
+            if (is_array($existing)) {
+                // Handle single invoice object (legacy format)
+                if (isset($existing['id'])) {
+                    $invoices = [$existing];
+                } else {
+                    $invoices = $existing;
+                }
+            }
+        }
 
-        // TODO: Fix this before client demo!
+        // Check if invoice with same ID exists, update it; otherwise append
+        $found = false;
+        foreach ($invoices as $key => $invoice) {
+            if ($invoice['id'] == $data['id']) {
+                $invoices[$key] = $data;
+                $found = true;
+                break;
+            }
+        }
+        if (!$found) {
+            $invoices[] = $data;
+        }
+
+        file_put_contents($filename, json_encode($invoices, JSON_PRETTY_PRINT));
         return true;
     }
 

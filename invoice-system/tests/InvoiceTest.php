@@ -32,6 +32,10 @@ class InvoiceTest {
         $this->test_add_multiple_items();
         $this->test_save_and_load();
         $this->test_tax_calculation();
+        $this->test_tax_calculation_different_regions();
+        $this->test_input_validation();
+        $this->test_pdf_generation();
+        $this->test_invoice_validation();
 
         echo "\n" . str_repeat("=", 50) . "\n";
         echo "Tests Passed: " . $this->testsPassed . "\n";
@@ -156,20 +160,128 @@ class InvoiceTest {
      * Test: Tax calculation
      * Status: PASSING ✓
      *
-     * This works because the hardcoded tax rate is consistent
-     * (Even though it should load from JSON instead)
+     * Now loads tax rate from data/tax_rates.json
+     * US-CA rate is 7.25% (0.0725)
      */
     private function test_tax_calculation() {
         $subtotal = 100.00;
         $tax = InvoiceCalculator::calculateTax($subtotal, 'US-CA');
 
-        // Hardcoded to 10% currently
-        $expected = 10.00;
+        // US-CA rate from tax_rates.json is 7.25%
+        $expected = 7.25;
 
         $this->assert(
-            $tax === $expected,
+            abs($tax - $expected) < 0.01,
             "test_tax_calculation",
-            "Tax should be $10.00, got $" . number_format($tax, 2)
+            "Tax should be $7.25, got $" . number_format($tax, 2)
+        );
+    }
+
+    /**
+     * Test: Tax calculation for different regions
+     * Verifies tax rates load correctly from JSON file
+     */
+    private function test_tax_calculation_different_regions() {
+        $subtotal = 100.00;
+
+        // Test Canada Ontario (13%)
+        $taxON = InvoiceCalculator::calculateTax($subtotal, 'CA-ON');
+        $this->assert(
+            abs($taxON - 13.00) < 0.01,
+            "test_tax_calculation_different_regions",
+            "CA-ON tax should be $13.00, got $" . number_format($taxON, 2)
+        );
+    }
+
+    /**
+     * Test: Input validation rejects invalid data
+     */
+    private function test_input_validation() {
+        $passed = true;
+        $errorMsg = "";
+
+        // Test negative price rejection
+        try {
+            $invoice = new Invoice("Test");
+            $invoice->addItem("Item", -10.00, 1);
+            $passed = false;
+            $errorMsg = "Should reject negative price";
+        } catch (InvalidArgumentException $e) {
+            // Expected
+        }
+
+        // Test negative quantity rejection
+        if ($passed) {
+            try {
+                $invoice = new Invoice("Test");
+                $invoice->addItem("Item", 10.00, -1);
+                $passed = false;
+                $errorMsg = "Should reject negative quantity";
+            } catch (InvalidArgumentException $e) {
+                // Expected
+            }
+        }
+
+        // Test empty customer name rejection
+        if ($passed) {
+            try {
+                $invoice = new Invoice("");
+                $passed = false;
+                $errorMsg = "Should reject empty customer name";
+            } catch (InvalidArgumentException $e) {
+                // Expected
+            }
+        }
+
+        $this->assert($passed, "test_input_validation", $errorMsg);
+    }
+
+    /**
+     * Test: PDF generation works
+     */
+    private function test_pdf_generation() {
+        $invoice = new Invoice("PDF Test Customer");
+        $invoice->addItem("Test Product", 50.00, 2);
+
+        $generator = new PDFGenerator();
+        $testFile = __DIR__ . '/../data/test_invoice.pdf';
+
+        try {
+            $result = $generator->generatePDF($invoice, $testFile);
+            $passed = file_exists($testFile) && filesize($testFile) > 0;
+
+            // Clean up
+            if (file_exists($testFile)) {
+                unlink($testFile);
+            }
+
+            $this->assert(
+                $passed,
+                "test_pdf_generation",
+                "PDF file should be generated with content"
+            );
+        } catch (Exception $e) {
+            $this->assert(
+                false,
+                "test_pdf_generation",
+                "PDF generation failed: " . $e->getMessage()
+            );
+        }
+    }
+
+    /**
+     * Test: Invoice validation
+     */
+    private function test_invoice_validation() {
+        $invoice = new Invoice("Valid Customer");
+        $invoice->addItem("Product", 25.00, 2);
+
+        $errors = InvoiceCalculator::validateInvoice($invoice);
+
+        $this->assert(
+            empty($errors),
+            "test_invoice_validation",
+            "Valid invoice should have no errors, got: " . implode(", ", $errors)
         );
     }
 
